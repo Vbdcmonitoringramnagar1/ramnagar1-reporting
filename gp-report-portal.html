@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>GP Report Portal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{color-scheme:light;--bg:#fffdfa;--card:#fff;--tx:#4a3d31;--mut:#a39485;--bd:#f6ecdf;--pr:#d9822b;--ok:#3f9d63;--bad:#d9822b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+
+
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif;padding-bottom:70px}
+.wrap{max-width:720px;margin:auto;padding:12px}.head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:14px 16px;background:#fff3e4;color:#7a4a1c;border-bottom:1px solid #f6dcc0}h3{margin:14px 0 6px;letter-spacing:.2px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin:10px 0;box-shadow:0 1px 6px #c9873a14}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;margin:4px 0}
+input:disabled{opacity:.6}button,.btn{padding:9px 12px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font:inherit;text-decoration:none;display:inline-block;cursor:pointer}
+button.p{background:#ffe6c9;border-color:#f7c996;color:#8a4a0f}button.d{color:var(--bad)}.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.mut{color:var(--mut);font-size:13px}.red{color:var(--bad)}.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.tile{padding:20px 12px;text-align:center;font-size:14px;border-radius:18px;border:1px solid #cfe9d8;background:#f0f9f3;color:#4a3d31}.tile.bad{border-color:#fadcb8;background:#fff5e8}.tile b{display:block;font-size:34px}.ok b{color:var(--ok)}.bad b{color:var(--bad)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}nav button{flex:1;border:0;border-radius:0;padding:14px}nav .on{color:var(--pr);font-weight:600}
+.ov{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:20}.md{background:var(--card);width:100%;max-width:720px;max-height:85%;overflow:auto;border-radius:16px 16px 0 0;padding:16px}
+.toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:20px;z-index:30;font-size:14px}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid var(--bd);padding:4px;text-align:left;white-space:nowrap}td input,td select{margin:0;min-width:110px;padding:6px}
+.chip{border-radius:16px;padding:6px 10px;font-size:13px}.tag{font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--bd)}.head .tag{border-color:#f0c9a0;color:#7a4a1c}nav .on{box-shadow:inset 0 3px 0 var(--pr)}button.p{font-weight:600}th{background:#fff6ea;color:#4a3d31}
+@media print{nav,.head,.np{display:none!important}body{background:#fff;color:#000}.card{border:0}}
+</style></head><body><div id="app"></div>
+<script>
+const KEY='gp_portal_v6',$=i=>document.getElementById(i),APP='https://claude.ai/artifact/65ea6gYN253dJchwaZcm8u',TPL={en:`Namaste {name} ({gp}),
+Please submit the report "{report}" by {due}.
+Details needed: {items}
+Open: {link}
+Login with your phone number {phone} and the password given by the Block office.`,bn:`নমস্কার {name} ({gp}),
+অনুগ্রহ করে "{report}" রিপোর্টটি {due} এর মধ্যে জমা দিন।
+প্রয়োজনীয় তথ্য: {items}
+লিংক: {link}
+আপনার ফোন নম্বর {phone} এবং ব্লক অফিসের দেওয়া পাসওয়ার্ড দিয়ে লগইন করুন।`};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,9),today=()=>new Date().toISOString().slice(0,10);
+let uq='',lang='en',S,me=null,tab='dash',selR=null,list=null,q='',ed=null,viewR=null,modal=null,logK=null,openRow=null,toastT='',DL=null;
+
+function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S)S=seed();S.tpl=S.tpl||TPL.en}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function say(t){toastT=t;render();setTimeout(()=>{toastT='';render()},2200)}
+const usr=i=>S.users.find(u=>u.id==i)||{name:'?',gp:'',phone:''},curR=()=>vr().find(r=>r.id==selR)||vr()[0];
+function render(){const v=!me?loginV():me.role=='admin'||me.role=='staff'?adminV():offV();setTimeout(trAll,0);$('app').innerHTML=v+(modal?`<div class="ov" onclick="if(event.target==this){modal=null;render()}"><div class="md">${modal()}</div></div>`:'')+(toastT?`<div class="toast">${esc(toastT)}</div>`:'')}
+function loginV(){return`<div class="wrap"><h2>GP Report Portal</h2>${langB()}<div class="card"><input id="lu" placeholder="Phone number" inputmode="tel" autocapitalize="none"><input id="lp" type="password" placeholder="Password"><button class="p" style="width:100%" onclick="login()">Log in</button></div><p class="mut">Demo: 7679199543 / admin123 · 9000000001 / admin123</p></div>`}
+function login(){const k=$('lu').value.trim().toLowerCase(),u=S.users.find(x=>(x.role=='admin'?k=='7679199543':x.phone==k)&&x.pw==$('lp').value);if(!u)return say('Wrong phone number or password');me=u;tab='dash';modal=u.must?pwModal:null;render()}
+function switchU(i){me=usr(i);tab='dash';openRow=null;list=null;em=false;modal=null;render()}
+function logout(){me=null;modal=null;openRow=null;list=null;render()}
+function langB(){return`<span class="np">${[['en','EN'],['bn','বাং']].map(l=>`<button class="${lang==l[0]?'p':''}" onclick="setLang('${l[0]}')">${l[1]}</button>`).join(' ')}</span>`}
+function setLang(l){lang=l;try{localStorage.setItem('gp_lang',l)}catch(e){}if(S.tpl==TPL.en||S.tpl==TPL.bn)S.tpl=TPL[l];save();render()}
+const BN=[['GP Report Portal','জিপি রিপোর্ট পোর্টাল'],['Dashboard','ড্যাশবোর্ড'],['Reports','রিপোর্ট'],['Users','ব্যবহারকারী'],['Logout','লগআউট'],['Log in','লগইন'],['Phone number','ফোন নম্বর'],['Password','পাসওয়ার্ড'],['Demo:','ডেমো:'],['Not submitted','জমা হয়নি'],['Submitted','জমা হয়েছে'],['submitted','জমা হয়েছে'],['Pending','বাকি'],['Overdue','সময় পেরিয়েছে'],['Due:','শেষ তারিখ:'],['Due','শেষ তারিখ'],['not set','নির্ধারিত নয়'],['Search name or GP','নাম বা জিপি খুঁজুন'],['Tap a number to see the list.','সংখ্যায় ট্যাপ করে তালিকা দেখুন।'],['Open full report','সম্পূর্ণ রিপোর্ট দেখুন'],['Nobody here.','কেউ নেই।'],['Called','কল করা হয়েছে'],['Last:','সর্বশেষ:'],['Call','কল'],['WhatsApp','হোয়াটসঅ্যাপ'],['Log','লগ'],['call log','কল লগ'],['No calls yet.','এখনও কোনো কল নেই।'],['Add remark','মন্তব্য যোগ করুন'],['Add','যোগ করুন'],['No response','সাড়া নেই'],['Switched off','ফোন বন্ধ'],['Will submit tomorrow','কাল জমা দেবে'],['Busy, call later','ব্যস্ত, পরে কল করুন'],['Told to submit','জমা দিতে বলা হয়েছে'],['Note','নোট'],['+ New report','+ নতুন রিপোর্ট'],['Template Excel','টেমপ্লেট এক্সেল'],['View','দেখুন'],['Edit report','রিপোর্ট সম্পাদনা'],['New report','নতুন রিপোর্ট'],['Edit','সম্পাদনা'],['Delete','মুছুন'],['Report title','রিপোর্টের নাম'],['Upload Excel','এক্সেল আপলোড'],['+ Column','+ কলাম'],['+ Row','+ সারি'],['Select officials','আধিকারিক নির্বাচন'],['All','সব'],['None','কিছু না'],['Add rows for selected','নির্বাচিতদের জন্য সারি যোগ করুন'],['Publish to officials','আধিকারিকদের জন্য প্রকাশ করুন'],['Cancel','বাতিল'],['My reports','আমার রিপোর্ট'],['Fill','পূরণ করুন'],['Save draft','খসড়া সংরক্ষণ'],['Submit','জমা দিন'],['Save','সংরক্ষণ'],['← Back','← ফিরে যান'],['Download Excel','এক্সেল ডাউনলোড'],['Save as PDF','পিডিএফ সংরক্ষণ'],['Reopen','পুনরায় খুলুন'],['+ Add official','+ আধিকারিক যোগ'],['Reset password','পাসওয়ার্ড রিসেট'],['Remove','সরান'],['Login:','লগইন:'],['Message template','বার্তার খসড়া'],['Reset to default','ডিফল্টে ফেরান'],['Used for WhatsApp. Tap a tag to insert it.','হোয়াটসঅ্যাপে ব্যবহৃত হয়। ট্যাগে ট্যাপ করে বসান।'],['Personal Email','ব্যক্তিগত ইমেইল'],['Name','নাম'],['Phone','ফোন'],['Email','ইমেইল'],['Status','অবস্থা'],['Set a new password','নতুন পাসওয়ার্ড দিন'],['No reports assigned.','কোনো রিপোর্ট দেওয়া হয়নি।'],['No reports yet. Create one in Reports.','এখনও কোনো রিপোর্ট নেই। রিপোর্ট ট্যাবে তৈরি করুন।'],['Published','প্রকাশিত'],['Wrong phone number or password','ফোন নম্বর বা পাসওয়ার্ড ভুল'],['Submitted. Thank you','জমা হয়েছে। ধন্যবাদ'],['Draft saved','খসড়া সংরক্ষিত']];
+BN.push(['Dealing staff','ডিলিং স্টাফ'],['Add dealing staff','ডিলিং স্টাফ যোগ করুন'],['Schemes:','স্কিম:'],['Select scheme','স্কিম নির্বাচন করুন'],['Manage schemes','স্কিম ব্যবস্থাপনা'],['Delete scheme','স্কিম মুছুন'],['Delete report','রিপোর্ট মুছুন'],['Yes, delete','হ্যাঁ, মুছুন'],['Yes, reset','হ্যাঁ, রিসেট'],['Close','বন্ধ'],['Scheme / programme','স্কিম / কর্মসূচি'],['All schemes','সব স্কিম'],['Newest first','নতুন আগে'],['Oldest first','পুরনো আগে'],['Name A–Z','নাম A–Z'],['Clear filters','ফিল্টার মুছুন'],['Filter by date created','তৈরির তারিখ দিয়ে ফিল্টার'],['Created','তৈরি'],['Edit data','তথ্য সম্পাদনা'],['Done editing','সম্পাদনা শেষ'],['Mark submitted','জমা হিসেবে চিহ্নিত করুন'],['Default GP format','ডিফল্ট জিপি ফরম্যাট'],['Search report or scheme','রিপোর্ট বা স্কিম খুঁজুন'],['Due date','শেষ তারিখ'],['No reports found.','কোনো রিপোর্ট পাওয়া যায়নি।'],['Edit official','আধিকারিক সম্পাদনা'],['Upload Excel format','ফরম্যাট এক্সেল আপলোড'],['Publish to selected officials','নির্বাচিত আধিকারিকদের জন্য প্রকাশ করুন'],['Joint Block Development Officer','যুগ্ম ব্লক উন্নয়ন আধিকারিক'],['Search name, phone, designation or GP','নাম, ফোন, পদবি বা জিপি খুঁজুন'],['Message manager','বার্তা ব্যবস্থাপনা'],['Messages','বার্তা'],['Designation','পদবি'],['Preview','পূর্বরূপ'],['Send reminders','রিমাইন্ডার পাঠান']);const BNR=BN.sort((a,b)=>b[0].length-a[0].length).map(([e,b])=>[new RegExp('(?<![A-Za-z])'+e.replace(/[+.()?]/g,'\\$&')+'(?![A-Za-z])','g'),b]);
+function trAll(){if(lang!='bn')return;const w=document.createTreeWalker($('app'),NodeFilter.SHOW_TEXT),ns=[];while(w.nextNode())ns.push(w.currentNode);ns.forEach(n=>{if(n.parentNode.nodeName=='TEXTAREA')return;let s=n.nodeValue;BNR.forEach(([r,b])=>s=s.replace(r,b));if(s!=n.nodeValue)n.nodeValue=s});$('app').querySelectorAll('[placeholder]').forEach(i=>{let s=i.placeholder;BNR.forEach(([r,b])=>s=s.replace(r,b));i.placeholder=s})}
+function fmt(u,r){return S.tpl.replace(/\{(\w+)\}/g,(m,k)=>({name:u.name,gp:u.gp,phone:u.phone,report:r.title,due:r.due||'-',items:r.cols.join(', '),link:APP})[k]??m)}
+function insT(k){const t=$('tp'),s=t.selectionStart??t.value.length,e=t.selectionEnd??s;t.value=t.value.slice(0,s)+'{'+k+'}'+t.value.slice(e);S.tpl=t.value;save();t.focus();t.setSelectionRange(s+k.length+2,s+k.length+2)}
+const hit=(u,s)=>[u.name,u.gp,u.desig,u.phone,u.id].join(' ').toLowerCase().includes(String(s||'').toLowerCase());
+function searchU(){return`<input id="us" placeholder="Search name, phone, designation or GP" value="${esc(uq)}" oninput="uq=this.value;render();const e=$('us');e.focus();e.setSelectionRange(e.value.length,e.value.length)">`}
+function msgV(){const r=curR();let h='<h3>Message manager</h3>'+togCard()+tplCard();if(!r)return h+'<p class="mut">No reports yet.</p>';
+const P=r.rows.filter(x=>!x.submitted&&hit(usr(x.user),q));
+h+=`<div class="card"><b>Send reminders</b><select onchange="selR=this.value;render()">${repOpts(r.id)}</select><div class="mut">Due: ${esc(r.due||'not set')} · ${r.rows.filter(x=>!x.submitted).length} Pending</div>`;
+if(P[0])h+=`<div class="mut" style="white-space:pre-wrap;border:1px dashed var(--bd);border-radius:10px;padding:8px;margin:6px 0"><b>Preview</b><br>${esc(fmt(usr(P[0].user),r))}</div>`;
+h+=`<input id="qs" placeholder="Search name, phone, designation or GP" value="${esc(q)}" oninput="q=this.value;render();const e=$('qs');e.focus();e.setSelectionRange(e.value.length,e.value.length)"></div>`;
+return h+(P.map(x=>{const u=usr(x.user);return`<div class="card"><b>${esc(u.name)}</b> <span class="mut">${esc(u.gp)}</span><div class="mut">${esc(u.desig||'')}${u.desig?' · ':''}${esc(u.phone)}</div><div class="row"><a class="btn" target="_blank" href="https://wa.me/91${esc(u.phone)}?text=${encodeURIComponent(fmt(u,r))}" onclick="lg('${r.id}|${x.user}','WhatsApp')">WhatsApp</a></div></div>`}).join('')||'<p class="mut">Nobody here.</p>')}
+function tplCard(){return`<div class="card"><b>Message template</b><div class="mut">Used for WhatsApp. Tap a tag to insert it.</div><textarea id="tp" rows="7" oninput="S.tpl=this.value;save()">${esc(S.tpl)}</textarea><div class="row">${['name','gp','phone','report','due','items','link'].map(k=>`<button class="chip" onclick="insT('${k}')">{${k}}</button>`).join('')}</div><button onclick="S.tpl=TPL[lang];save();render()">Reset to default</button></div>`}
+function pwModal(){return`<h3>Set a new password</h3><p class="mut">Please change the password given by the Block office.</p><input id="np" type="password" placeholder="New password (min 6)"><button class="p" onclick="setPw()">Save</button>`}
+function setPw(){const v=$('np').value;if(v.length<6)return say('Minimum 6 characters');me.pw=v;me.must=false;save();modal=null;say('Password updated')}
+const head=()=>`<div class="head"><div><b>${esc(me.name)}</b> <span class="tag">${me.role=='admin'?'Block':me.role=='staff'?'Dealing staff':esc(me.gp)}</span><div class="mut">${esc(me.role=='admin'?'Joint Block Development Officer':me.desig||'')}</div></div><span>${langB()} <select style="width:auto;max-width:150px;margin:0" onchange="switchU(this.value)">${S.users.map(u=>`<option value="${u.id}" ${u.id==me.id?'selected':''}>${u.role=='admin'?'Admin (you)':'View as: '+esc(u.name)}</option>`).join('')}</select></span></div>`;
+/* ---------- ADMIN ---------- */
+function adminV(){let b=tab=='dash'?dashV():tab=='reps'?repsV():tab=='rep'?repV():tab=='edit'?edV():tab=='msg'?msgV():usersV();
+return head()+`<div class="wrap">${b}</div><nav class="np">${[['dash','Dashboard'],['reps','Reports'],['msg','Messages']].concat(me.role=='admin'?[['users','Users']]:[]).map(t=>`<button class="${tab==t[0]?'on':''}" onclick="tab='${t[0]}';list=null;render()">${t[1]}</button>`).join('')}</nav>`}
+function dashV(){const r=curR();if(!r)return'<p class="mut">No reports yet. Create one in Reports.</p>';
+const d=r.rows.filter(x=>x.submitted).length,p=r.rows.length-d,od=r.due&&r.due<today()&&p>0;
+return`<select onchange="selR=this.value;list=null;render()">${repOpts(r.id)}</select>
+<div class="mut">${esc(r.scheme||'')} · Due: ${esc(r.due||'not set')} ${od?'<b class="red">· Overdue</b>':''}</div>
+<div class="tiles"><button class="tile ok" onclick="list='done';render()"><b>${d}</b>Submitted</button><button class="tile bad" onclick="list='pend';render()"><b>${p}</b>Not submitted</button></div>
+${list?`<input placeholder="Search name, phone, designation or GP" value="${esc(q)}" oninput="q=this.value;$('lst').innerHTML=rowsH()"><div id="lst">${rowsH()}</div>`:'<p class="mut">Tap a number to see the list.</p>'}
+<div class="row np"><button onclick="tab='rep';viewR=null;render()">Open full report</button></div>`}
+function rowsH(){const r=curR(),pend=list=='pend';const L=r.rows.filter(x=>x.submitted==!pend&&hit(usr(x.user),q));
+if(!L.length)return'<p class="mut">Nobody here.</p>';
+return L.map(x=>{const u=usr(x.user),k=r.id+'|'+x.user,c=S.calls[k]||[],n=c.filter(e=>e.type!='Note').length,last=[...c].reverse().find(e=>e.remark);
+const msg=fmt(u,r);
+return`<div class="card"><b>${esc(u.name)}</b> <span class="mut">${esc(u.gp)}</span><div class="mut">${esc(u.desig||'')}${u.desig?' · ':''}${esc(u.phone)}</div>`+(pend?`<div class="row"><a class="btn" href="tel:${esc(u.phone)}" onclick="lg('${k}','Call')">📞 Call</a><a class="btn" target="_blank" href="https://wa.me/91${esc(u.phone)}?text=${encodeURIComponent(msg)}" onclick="lg('${k}','WhatsApp')">WhatsApp</a><button onclick="openLog('${k}')">Log</button></div><div class="mut">Called ${n}×${last?' · Last: '+esc(last.remark):''}</div>`:`<div class="mut">Submitted ${new Date(x.at).toLocaleString()}</div>`)+`</div>`}).join('')}
+function lg(k,t){(S.calls[k]=S.calls[k]||[]).push({t:Date.now(),type:t,remark:''});save();setTimeout(render,300)}
+function openLog(k){logK=k;modal=logM;render()}
+function logM(){const c=S.calls[logK]||[],u=usr(logK.split('|')[1]);
+return`<h3>${esc(u.name)} · call log</h3>${['No response','Switched off','Will submit tomorrow','Busy, call later','Told to submit'].map(t=>`<button class="chip" onclick="addRem('${t}')">${t}</button>`).join(' ')}
+<div class="row"><input id="rm" placeholder="Add remark" style="flex:1"><button class="p" onclick="addRem($('rm').value)">Add</button></div>
+${[...c].reverse().map(e=>`<div class="mut">${new Date(e.t).toLocaleString()} · <b>${e.type}</b> ${esc(e.remark)}</div>`).join('')||'<p class="mut">No calls yet.</p>'}`}
+function addRem(t){t=(t||'').trim();if(!t)return;(S.calls[logK]=S.calls[logK]||[]).push({t:Date.now(),type:'Note',remark:t});save();render()}
+
+
+
+
+
+
+
+
+let sq='';function selH(){return S.users.filter(u=>u.role=='gp'&&hit(u,sq)).map(u=>`<label class="row" style="align-items:center;flex-wrap:nowrap"><input type="checkbox" style="width:auto" ${ed.sel.includes(u.id)?'checked':''} onchange="tgl('${u.id}')"> <span>${esc(u.name)} <span class="mut">${esc(u.gp)}${u.desig?' · '+esc(u.desig):''}</span></span></label>`).join('')}
+function tgl(i){ed.sel=ed.sel.includes(i)?ed.sel.filter(x=>x!=i):[...ed.sel,i];render()}
+function selAll(on){ed.sel=on?S.users.filter(u=>u.role=='gp'&&hit(u,sq)).map(u=>u.id):[];render()}
+
+
+async function readX(f){const wb=XLSX.read(await f.arrayBuffer());return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''})}
+
+
+function reopen(i){const r=curR();r.rows.find(x=>x.id==i).submitted=false;save();render()}
+
+async function dl(n,aoa){if(!DL)return say('Download is not available in this view');try{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Sheet1');
+await DL.save({filename:n,data:new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})})}catch(e){say('Download cancelled')}}
+/* users */
+
+function addU(){return`<h3>Add official</h3>${['Name','GP','Designation','Phone'].map(f=>`<input id="u_${f}" placeholder="${f}">`).join('')}<button class="p" onclick="saveU()">Save</button>`}
+function saveU(){const g=f=>$('u_'+f).value.trim(),id=g('Phone');if(!g('Name'))return say('Name needed');if(S.users.some(u=>u.phone==id))return say('This phone number is already added');
+if(!/^\d{10}$/.test(g('Phone')))return say('Phone must be 10 digits');S.users.push({id,name:g('Name'),gp:g('GP'),desig:g('Designation'),phone:g('Phone'),email:'',pw:'admin123',role:'gp',must:true});save();modal=null;say('Added')}
+
+
+
+/* ---------- OFFICIAL ---------- */
+function offV(){const mine=[];S.reports.forEach(r=>r.rows.filter(x=>x.user==me.id).forEach(x=>mine.push([r,x])));
+if(openRow){const[r,x]=mine.find(m=>m[1].id==openRow)||[];if(x)return head()+`<div class="wrap">${formV(r,x)}</div>`}
+return head()+`<div class="wrap"><h3>My reports</h3>${mine.map(([r,x])=>`<div class="card"><b>${esc(r.title)}</b><div class="mut">Due ${esc(r.due||'—')} · ${x.submitted?'<b style="color:var(--ok)">Submitted</b>':'<b class="red">Pending</b>'}</div><button class="p" onclick="openRow='${x.id}';render()">${x.submitted?'View':'Fill'}</button></div>`).join('')||'<p class="mut">No reports assigned.</p>'}</div>`}
+function formV(r,x){const g=x.grid,one=g.length==1,fld=(ri,ci)=>`<input id="f${ri}_${ci}" value="${esc(g[ri].c[ci])}" ${x.submitted||g[ri].l[ci]?'disabled':''}>`;
+return`<button onclick="openRow=null;render()">← Back</button><h3>${esc(r.title)}</h3>`+(one?r.cols.map((c,ci)=>`<label class="mut">${esc(c)}${g[0].l[ci]&&!x.submitted?' 🔒':''}</label>${fld(0,ci)}`).join(''):`<div class="sc"><table><tr>${r.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${g.map((row,ri)=>`<tr>${row.c.map((v,ci)=>`<td>${fld(ri,ci)}</td>`).join('')}</tr>`).join('')}</table></div>`)+(x.submitted?'<p class="mut">Submitted. Contact the Block office to reopen.</p>':'<div class="row"><button onclick="sub(false)">Save draft</button><button class="p" onclick="sub(true)">Submit</button></div>')}
+function sub(fin){const r=S.reports.find(r=>r.rows.some(x=>x.id==openRow)),x=r.rows.find(x=>x.id==openRow);
+const v=x.grid.map((row,ri)=>row.c.map((c,ci)=>row.l[ci]?c:$('f'+ri+'_'+ci).value.trim()));
+if(fin)for(let ri=0;ri<v.length;ri++)for(let ci=0;ci<r.cols.length;ci++){if(x.grid[ri].l[ci])continue;const c=r.cols[ci],val=v[ri][ci],at=v.length>1?' (row '+(ri+1)+')':'';
+if(!val&&!/optional/i.test(c))return say('Please fill: '+c+at);if(val&&/phone|mobile/i.test(c)&&!/^\d{10}$/.test(val))return say(c+' must be 10 digits'+at);if(val&&/email/i.test(c)&&!/^[^@\s]+@[^@\s]+\.\w+$/.test(val))return say(c+' is not a valid email'+at)}
+x.grid=x.grid.map((row,ri)=>({c:v[ri],l:row.l}));if(fin){x.submitted=true;x.at=Date.now()}save();if(fin)openRow=null;say(fin?'Submitted. Thank you':'Draft saved')}
+/* ===== schemes, default GP table, edit on behalf, users upload ===== */
+let rq='',rs='',rd='',rsort='new',em=false,eu=null;
+const GPS=['Badhia','Basantapur','Gobra','Haldia-I','Haldia-II','Padima-I','Padima-II','Talgachhari-I','Talgachhari-II'];
+const DCOLS=['Sl no.','GP Name','Officials details'];
+const nz=s=>String(s||'').toLowerCase().replace(/gram panchayat|\bgp\b/g,'').replace(/[^a-z0-9]/g,'');
+const det=u=>[u.name,u.desig,u.phone].filter(Boolean).join(', ');
+const fd=t=>t?new Date(t).toLocaleDateString():'—';
+const dkey=t=>{if(!t)return'';const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const schemes=()=>me&&me.role=='staff'?[...(me.schemes||[])].sort():[...new Set((S.schemes||['SBM(G)','VBG Ramji']).concat(S.reports.map(r=>r.scheme).filter(Boolean)))].sort();
+function baseRows(U,tag){return GPS.map((g,i)=>{const u=!tag?null:(U||S.users).find(x=>x.role=='gp'&&nz(x.gp)&&nz(x.gp)==nz(g));return{user:u?u.id:'',c:[String(i+1),g,u?det(u):'']}})}
+function docsFrom(rows,done){const by={};rows.forEach((r,i)=>{(by[r.user]=by[r.user]||[]).push({c:r.c.map(String),l:(r.l&&r.l.length==r.c.length)?r.l:r.c.map(v=>String(v).trim()!==''),o:i})});return Object.keys(by).map(u=>({id:uid(),user:u,grid:by[u],submitted:!!(done&&done.includes(u)),at:done&&done.includes(u)?Date.now():0}))}
+function seed(){const N=[['Badhia','Ramesh Das'],['Basantapur','Suman Maity'],['Gobra','Anita Jana'],['Haldia-I','Biplab Giri'],['Haldia-II','Rina Pal'],['Padima-I','Sanjay Roy'],['Padima-II','Mita Das'],['Talgachhari-I','Kamal Dey'],['Talgachhari-II','Puja Sen']];
+const users=[{id:'admin',name:'Krishnendu Mallick',gp:'',phone:'',email:'',pw:'admin123',role:'admin'}].concat(N.map((g,i)=>({id:'gp'+(i+1),name:g[1],gp:g[0]+' GP',phone:'900000000'+(i+1),email:'gp'+(i+1)+'@example.com',pw:'admin123',role:'gp',desig:'GP Secretary'}))).concat([{id:'st1',name:'Dealing Staff (SBM-G)',gp:'',phone:'9100000001',email:'',pw:'admin123',role:'staff',desig:'Dealing Assistant',schemes:['SBM(G)']},{id:'st2',name:'Dealing Staff (SBM-G and VBG)',gp:'',phone:'9100000002',email:'',pw:'admin123',role:'staff',desig:'Dealing Assistant',schemes:['SBM(G)','VBG Ramji']}]);
+const mkRep=(id,title,scheme,extra,days,done,val)=>{const rows=baseRows(users,true).map(r=>({user:r.user,c:[...r.c,'']})),docs=docsFrom(rows,done);docs.forEach(d=>{if(d.submitted){d.grid[0].c[3]=val;d.grid[0].l[3]=false}});return{id,title,scheme,due:'2026-12-10',cols:[...DCOLS,extra],createdAt:Date.now()-days*864e5,rows:docs}};
+return{users,calls:{},reports:[mkRep('r1','IHHL geotagging','SBM(G)','IHHL geotagged',1,['gp1','gp2'],'120'),mkRep('r2','Mandays generated','VBG Ramji','Mandays this month',3,['gp1'],'450')]}}
+function repOpts(cur){const g={};vr().forEach(x=>(g[x.scheme||'Other']=g[x.scheme||'Other']||[]).push(x));return Object.keys(g).sort().map(k=>`<optgroup label="${esc(k)}">${g[k].map(x=>`<option value="${x.id}" ${x.id==cur?'selected':''}>${esc(x.title)}</option>`).join('')}</optgroup>`).join('')}
+function repsList(){const L=vr().filter(r=>((r.title||'')+' '+(r.scheme||'')).toLowerCase().includes(rq.toLowerCase())&&(!rs||r.scheme==rs)&&(!rd||dkey(r.createdAt)==rd));
+L.sort(rsort=='name'?(a,b)=>a.title.localeCompare(b.title):rsort=='old'?(a,b)=>(a.createdAt||0)-(b.createdAt||0):(a,b)=>(b.createdAt||0)-(a.createdAt||0));
+if(!L.length)return'<p class="mut">No reports found.</p>';const g={};L.forEach(r=>(g[r.scheme||'Other']=g[r.scheme||'Other']||[]).push(r));
+return Object.keys(g).sort().map(k=>`<h3>${esc(k)}</h3>`+g[k].map(r=>`<div class="card"><b>${esc(r.title)}</b><div class="mut">Created ${fd(r.createdAt)} · Due ${esc(r.due||'—')} · ${r.rows.filter(x=>x.submitted).length}/${r.rows.length} submitted</div><div class="row"><button onclick="selR='${r.id}';tab='rep';em=false;render()">View</button><button onclick="editRep('${r.id}')">Edit</button><button class="d" onclick="delRep('${r.id}')">Delete</button></div></div>`).join('')).join('')}
+function repsV(){return`<div class="row"><button class="p" onclick="newRep()">+ New report</button>${me.role=='staff'?'':'<button onclick="modal=schM;render()">Manage schemes</button>'}</div><input placeholder="Search report or scheme" value="${esc(rq)}" oninput="rq=this.value;$('rl').innerHTML=repsList()"><div class="row"><select style="flex:1" onchange="rs=this.value;render()"><option value="">All schemes</option>${schemes().map(s=>`<option ${s==rs?'selected':''}>${esc(s)}</option>`).join('')}</select><select style="flex:1" onchange="rsort=this.value;render()">${[['new','Newest first'],['old','Oldest first'],['name','Name A–Z']].map(o=>`<option value="${o[0]}" ${rsort==o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div><div class="row" style="align-items:center"><input type="date" style="flex:1" value="${esc(rd)}" onchange="rd=this.value;render()"><button onclick="rd='';rs='';rq='';render()">Clear filters</button></div><div class="mut">Filter by date created</div><div id="rl">${repsList()}</div>`}
+function newRep(){ed={title:'',due:'',scheme:'',cols:[...DCOLS],rows:baseRows(),sel:[]};tab='edit';render()}
+function defRows(){ed.cols=[...DCOLS];ed.rows=baseRows();render()}
+function editRep(i){const r=S.reports.find(x=>x.id==i);ed={id:i,title:r.title,due:r.due||'',scheme:r.scheme||'',cols:[...r.cols],rows:flat(r).map(f=>({user:f.x.user,c:[...f.c],l:[...f.l]})),sel:[]};tab='edit';render()}
+function edV(){const gps=S.users.filter(u=>u.role=='gp');ed.sel=ed.sel||[];
+return`<h3>${ed.id?'Edit':'New'} report</h3><input placeholder="Report title (e.g. IHHL geotagging)" value="${esc(ed.title)}" oninput="ed.title=this.value">${schemeIn()}<input type="date" value="${esc(ed.due)}" oninput="ed.due=this.value"><div class="mut">Due date</div>
+<div class="row"><label class="btn">Upload Excel format<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="upRep(this.files[0])"></label><button onclick="addCol()">+ Column</button><button onclick="addRow()">+ Row</button><button onclick="defRows()">Default GP format</button></div>
+<p class="mut">Each row belongs to one official, who sees only their own row(s). Filled cells are locked for them; blank cells are for them to fill. Add “optional” to a column name if it may stay blank.</p>
+<div class="sc"><table><tr><th>Official</th>${ed.cols.map((c,i)=>`<th><input value="${esc(c)}" oninput="ed.cols[${i}]=this.value"><button class="d" onclick="delCol(${i})">✕</button></th>`).join('')}<th></th></tr>
+${ed.rows.map((r,ri)=>`<tr><td><select onchange="setUser(${ri},this.value)"><option value="">—</option>${gps.map(g=>`<option value="${g.id}" ${g.id==r.user?'selected':''}>${esc(g.name)} · ${esc(g.gp)}</option>`).join('')}</select></td>${r.c.map((c,ci)=>`<td><input value="${esc(c)}" oninput="ed.rows[${ri}].c[${ci}]=this.value"></td>`).join('')}<td><button class="d" onclick="ed.rows.splice(${ri},1);renum();render()">✕</button></td></tr>`).join('')}</table></div>
+<div class="card"><b>Add officials as rows (${ed.sel.length} selected)</b><div class="row"><button onclick="selAll(1)">All</button><button onclick="selAll(0)">None</button></div><input placeholder="Search name, phone, designation or GP" value="${esc(sq)}" oninput="sq=this.value;$('sl').innerHTML=selH()"><div id="sl" style="max-height:220px;overflow:auto">${selH()}</div><button class="p" onclick="addSel()">Add rows for selected</button></div>
+<div class="row"><button class="p" onclick="pubRep()">Publish to officials</button><button onclick="tab='reps';render()">Cancel</button></div>`}
+function renum(){ed.cols.forEach((c,ci)=>{if(/^sl/i.test(c))ed.rows.forEach((r,i)=>r.c[ci]=String(i+1))})}
+function addRow(){ed.rows.push({user:'',c:ed.cols.map(()=>'')});renum();render()}
+function addCol(){ed.cols.push('Column '+(ed.cols.length+1));ed.rows.forEach(r=>{r.c.push('');if(r.l)r.l.push(false)});render()}
+function delCol(i){if(ed.cols.length<2)return;ed.cols.splice(i,1);ed.rows.forEach(r=>{r.c.splice(i,1);if(r.l)r.l.splice(i,1)});render()}
+const rowFor=(u,n)=>({user:u.id,c:ed.cols.map(c=>/^sl/i.test(c)?String(n):/gp\s*name|^gp$/i.test(c)?u.gp:/official.*detail/i.test(c)?det(u):/^name$/i.test(c)?u.name:/phone|mobile/i.test(c)&&!/personal/i.test(c)?u.phone:/desig/i.test(c)?(u.desig||''):'')});
+function addSel(){ed.sel.forEach(id=>{if(!ed.rows.some(r=>r.user==id))ed.rows.push(rowFor(usr(id),ed.rows.length+1))});render()}
+function setUser(ri,v){const r=ed.rows[ri],u=usr(v);r.user=v;if(v){ed.cols.forEach((c,ci)=>{if(/official.*detail/i.test(c))r.c[ci]=det(u);else if(/gp\s*name|^gp$/i.test(c)&&u.gp)r.c[ci]=u.gp});r.l=undefined}render()}
+async function upRep(f){if(!f)return;try{const a=(await readX(f)).filter(r=>r.some(c=>String(c).trim()!==''));if(!a.length)return say('File is empty');const n=Math.max(...a.map(r=>r.length)),h=Array.from({length:n},(_,i)=>String(a[0][i]||'Column '+(i+1)));
+const gi=h.findIndex(x=>/gp|panchayat/i.test(x)),pi=h.findIndex(x=>/phone|mobile/i.test(x)&&!/personal/i.test(x));
+ed.cols=h;ed.rows=a.slice(1).map(r=>{const c=Array.from({length:n},(_,i)=>String(r[i]??'')),ph=pi>=0?c[pi].replace(/\D/g,'').slice(-10):'',u=S.users.find(x=>x.role=='gp'&&((ph&&x.phone==ph)||(gi>=0&&nz(c[gi])&&nz(x.gp)==nz(c[gi]))));return{user:u?u.id:'',c}});
+if(!ed.rows.length)ed.rows=[{user:'',c:h.map(()=>'')}];say('Uploaded '+ed.rows.length+' rows. Check the Official column.')}catch(e){say('Could not read file')}}
+function pubRep(){const t=ed.title.trim();if(!t)return say('Add a title');if(!ed.scheme.trim())return say('Add the scheme / programme');if(me.role=='staff'&&!(me.schemes||[]).includes(ed.scheme.trim()))return say('Choose one of your assigned schemes');if(!ed.rows.length)return say('Add at least one row');if(ed.rows.some(r=>!r.user))return say('Assign every row to an official');
+const rep=ed.id?S.reports.find(x=>x.id==ed.id):null,old=rep?rep.rows:[],oldN=rep?rep.cols.length:0,by={};
+ed.rows.forEach((r,i)=>{(by[r.user]=by[r.user]||[]).push({c:r.c.map(String),l:(r.l&&r.l.length==r.c.length)?r.l:r.c.map(v=>String(v).trim()!==''),o:i})});
+const rows=Object.keys(by).map(u=>{const o=old.find(x=>x.user==u),same=o&&oldN==ed.cols.length&&o.grid.length==by[u].length;return{id:o?o.id:uid(),user:u,grid:by[u],submitted:same?o.submitted:false,at:same?o.at:0}});
+let R=rep;if(R){Object.assign(R,{title:t,due:ed.due,scheme:ed.scheme.trim(),cols:ed.cols.slice(),rows})}else{R={id:'r'+uid(),title:t,due:ed.due,scheme:ed.scheme.trim(),cols:ed.cols.slice(),createdAt:Date.now(),rows};S.reports.push(R)}
+selR=R.id;save();ed=null;tab='dash';list='pend';say('Published')}
+function flat(r){const o=[];r.rows.forEach(x=>x.grid.forEach((g,gi)=>o.push({u:usr(x.user),x,gi,c:g.c,l:g.l,o:g.o??0})));return o.sort((a,b)=>a.o-b.o)}
+function repV(){const r=curR();if(!r)return'';const F=flat(r);
+return`<div class="np"><button onclick="tab='dash';em=false;render()">← Back</button></div><h3>${esc(r.title)}</h3><div class="mut">${esc(r.scheme||'')} · Created ${fd(r.createdAt)} · ${r.rows.filter(x=>x.submitted).length}/${r.rows.length} submitted</div>
+<div class="row np"><button class="p" onclick="expX()">Download Excel</button><button onclick="window.print()">Save as PDF</button><button class="d" onclick="delRep('${r.id}')">Delete report</button><button class="${em?'p':''}" onclick="em=!em;render()">${em?'Done editing':'Edit data'}</button></div>${em?'<p class="mut np">You can edit any cell on behalf of officials. Changes save as you type.</p>':''}
+<div class="sc"><table><tr><th>#</th><th>Official</th>${r.cols.map(c=>`<th>${esc(c)}</th>`).join('')}<th>Status</th>${showC()?'<th class="np">Contact</th>':''}<th class="np"></th></tr>${F.map((f,i)=>`<tr><td>${i+1}</td><td>${esc(f.u.name)}</td>${f.c.map((c,ci)=>em?`<td><input value="${esc(c)}" onchange="setCell('${f.x.id}',${f.gi},${ci},this.value)"></td>`:`<td>${esc(c)}</td>`).join('')}<td>${f.x.submitted?'✔':'Pending'}</td>${showC()?`<td class="np">${f.gi==0?contactH(f):''}</td>`:''}<td class="np">${f.gi==0?(f.x.submitted?`<button onclick="reopen('${f.x.id}')">Reopen</button>`:`<button onclick="markSub('${f.x.id}')">Mark submitted</button>`):''}</td></tr>`).join('')}</table></div>`}
+const showC=()=>S.showContact!==false;
+function togContact(){S.showContact=!showC();save();render()}
+function togCard(){return`<div class="card"><label class="row" style="align-items:center;flex-wrap:nowrap"><input type="checkbox" style="width:auto" ${showC()?'checked':''} onchange="togContact()"> <span><b>Show Call / WhatsApp / Log in reports</b><div class="mut">Turn this off before you generate or print a report. The Contact column will be hidden.</div></span></label></div>`}
+function contactH(f){const r=curR(),u=f.u,k=r.id+'|'+f.x.user,n=(S.calls[k]||[]).filter(e=>e.type!='Note').length;return`<a class="btn" href="tel:${esc(u.phone)}" onclick="lg('${k}','Call')">📞 ${esc(u.phone)}</a> <a class="btn" target="_blank" href="https://wa.me/91${esc(u.phone)}?text=${encodeURIComponent(fmt(u,r))}" onclick="lg('${k}','WhatsApp')">WhatsApp</a> <button onclick="openLog('${k}')">Log${n?' ('+n+')':''}</button>`}
+function setCell(id,gi,ci,v){const x=curR().rows.find(x=>x.id==id);x.grid[gi].c[ci]=v;save()}
+function markSub(id){const x=curR().rows.find(x=>x.id==id);x.submitted=true;x.at=Date.now();save();render()}
+function expX(){const r=curR();dl((r.scheme?r.scheme.replace(/\W+/g,'_')+'_':'')+r.title.replace(/\W+/g,'_')+'.xlsx',[['Sl','Official','Phone',...r.cols,'Status'],...flat(r).map((f,i)=>[i+1,f.u.name,f.u.phone,...f.c,f.x.submitted?'Submitted':'Pending'])])}
+function gpUsersV(){return`<div class="row"><button class="p" onclick="modal=addU;render()">+ Add official</button><label class="btn">Upload Excel<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="upU(this.files[0])"></label><button onclick="dl('officials_template.xlsx',[['Name','GP','Phone','Designation'],['Ramesh Das','Badhia GP','9000000001','GP Secretary']])">Template Excel</button></div><p class="mut">Upload adds new officials and updates existing ones, matched by phone number.</p>`+searchU()+S.users.filter(u=>u.role=='gp'&&hit(u,uq)).map(u=>`<div class="card"><b>${esc(u.name)}</b> <span class="mut">${esc(u.gp)}</span><div class="mut">${esc(u.desig||'')}</div><div class="mut">Login: ${esc(u.phone)}</div><div class="row"><button onclick="editU('${u.id}')">Edit</button><button onclick="resetPw('${u.id}')">Reset password</button><button class="d" onclick="delU('${u.id}')">Remove</button></div></div>`).join('')}
+function editU(i){eu=i;modal=editM;render()}
+function editM(){const u=usr(eu);return`<h3>Edit official</h3>${[['Name',u.name],['GP',u.gp],['Designation',u.desig||''],['Phone',u.phone]].map(f=>`<input id="e_${f[0]}" placeholder="${f[0]}" value="${esc(f[1])}">`).join('')}<button class="p" onclick="saveE()">Save</button>`}
+function saveE(){const u=usr(eu),g=f=>$('e_'+f).value.trim(),ph=g('Phone').replace(/\D/g,'').slice(-10);if(!g('Name'))return say('Name needed');if(ph.length!=10)return say('Phone must be 10 digits');if(S.users.some(x=>x.phone==ph&&x.id!=u.id))return say('Another official has this phone number');
+u.name=g('Name');u.gp=g('GP');u.desig=g('Designation');u.phone=ph;save();modal=null;say('Updated')}
+async function upU(f){if(!f)return;try{const a=await readX(f);if(a.length<2)return say('File is empty');const h=a[0].map(x=>String(x).trim()),ix=(rx,no)=>h.findIndex(x=>rx.test(x)&&!(no&&no.test(x)));
+let iN=ix(/name/i,/gp|panchayat/i),iG=ix(/gp|panchayat/i),iP=ix(/phone|mobile|contact/i),iD=ix(/desig|post|role|title/i);if(iN<0)iN=0;if(iG<0)iG=1;if(iP<0)iP=2;if(iD<0)iD=3;
+let add=0,upd=0;const bad=[];a.slice(1).forEach((r,k)=>{const nm=String(r[iN]??'').trim(),gp=String(r[iG]??'').trim(),ph=String(r[iP]??'').replace(/\D/g,'').slice(-10),ds=String(r[iD]??'').trim();if(!nm&&!gp&&!ph)return;if(ph.length!=10){bad.push(k+2);return}
+const u=S.users.find(x=>x.role=='gp'&&x.phone==ph);if(u){if(nm)u.name=nm;if(gp)u.gp=gp;if(ds)u.desig=ds;upd++}else if(nm){S.users.push({id:ph,name:nm,gp,phone:ph,email:'',pw:'admin123',role:'gp',desig:ds||'GP Secretary',must:true});add++}else bad.push(k+2)});
+save();say(add+' added, '+upd+' updated'+(bad.length?', '+bad.length+' skipped (row '+bad.slice(0,5).join(', ')+(bad.length>5?'…':'')+')':''))}catch(e){say('Could not read file')}}
+
+/* ===== scheme manager + in-page confirmations ===== */
+let askMsg='',askFn=null,askLbl='Yes, delete';
+function ask(msg,fn,lbl){askMsg=msg;askFn=fn;askLbl=lbl||'Yes, delete';modal=askM;render()}
+function askM(){return`<h3>${esc(askMsg)}</h3><div class="row"><button class="d" onclick="askYes()">${esc(askLbl)}</button><button onclick="cm()">Cancel</button></div>`}
+function askYes(){const f=askFn;modal=null;askFn=null;if(f)f();else render()}
+function ensureS(){if(!S.schemes)S.schemes=['SBM(G)','VBG Ramji']}
+function schM(){const L=schemes();return`<h3>Manage schemes</h3><div class="row"><input id="ns" placeholder="New scheme / programme name" style="flex:1"><button class="p" onclick="addSch()">Add</button></div>`+(L.map(s=>{const n=S.reports.filter(r=>r.scheme==s).length;return`<div class="card"><b>${esc(s)}</b><div class="mut">${n} report${n==1?'':'s'}</div><button class="d" onclick="delSch(${esc(JSON.stringify(s))})">Delete scheme</button></div>`}).join('')||'<p class="mut">No schemes yet.</p>')+`<div class="row"><button onclick="cm()">Close</button></div>`}
+function addSch(){const v=$('ns').value.trim();if(!v)return say('Enter a scheme name');ensureS();if(schemes().some(x=>x.toLowerCase()==v.toLowerCase()))return say('This scheme already exists');S.schemes.push(v);save();render()}
+function delSch(s){ensureS();const n=S.reports.filter(r=>r.scheme==s).length;ask(n?'Delete scheme "'+s+'" and its '+n+' report'+(n==1?'':'s')+'? This cannot be undone.':'Delete scheme "'+s+'"?',()=>{S.reports=S.reports.filter(r=>r.scheme!=s);S.schemes=S.schemes.filter(x=>x!=s);S.users.forEach(u=>{if(u.schemes)u.schemes=u.schemes.filter(x=>x!=s)});if(rs==s)rs='';save();say('Scheme deleted')})}
+function delRep(i){const r=S.reports.find(x=>x.id==i);ask('Delete report "'+(r?r.title:'')+'" and all its responses?',()=>{S.reports=S.reports.filter(x=>x.id!=i);if(tab=='rep')tab='reps';save();say('Report deleted')})}
+function delU(i){const u=usr(i);ask('Remove '+u.name+' and their report rows?',()=>{S.users=S.users.filter(x=>x.id!=i);S.reports.forEach(r=>r.rows=r.rows.filter(x=>x.user!=i));save();say('Official removed')})}
+function resetPw(i){const u=usr(i);ask('Reset the password of '+u.name+' to admin123?',()=>{u.pw='admin123';u.must=true;save();say('Password reset to admin123')},'Yes, reset')}
+
+/* ===== dealing staff (scheme-wise) ===== */
+let ut='gp',stEd=null;
+function vr(){return me&&me.role=='staff'?S.reports.filter(r=>(me.schemes||[]).includes(r.scheme)):S.reports}
+function schemeIn(){return me.role=='staff'?`<select onchange="ed.scheme=this.value"><option value="">Select scheme</option>${schemes().map(s=>`<option ${s==ed.scheme?'selected':''}>${esc(s)}</option>`).join('')}</select>`:`<input list="sch" placeholder="Scheme / programme (e.g. SBM(G))" value="${esc(ed.scheme)}" oninput="ed.scheme=this.value"><datalist id="sch">${schemes().map(s=>`<option value="${esc(s)}">`).join('')}</datalist>`}
+function usersV(){return`<div class="row"><button class="${ut=='gp'?'p':''}" onclick="ut='gp';render()">Officials</button><button class="${ut=='staff'?'p':''}" onclick="ut='staff';render()">Dealing staff</button></div>`+(ut=='staff'?staffV():gpUsersV())}
+function staffV(){return`<div class="row"><button class="p" onclick="addStaff()">+ Add dealing staff</button></div><p class="mut">Dealing staff can create and manage reports and send reminders, only under the schemes assigned to them. They cannot add officials or schemes. One person can handle several schemes.</p>`+searchU()+(S.users.filter(u=>u.role=='staff'&&hit(u,uq)).map(u=>`<div class="card"><b>${esc(u.name)}</b> <span class="tag">Dealing staff</span><div class="mut">${esc(u.desig||'')}</div><div class="mut">Login: ${esc(u.phone)}</div><div class="mut">Schemes: ${esc((u.schemes||[]).join(', ')||'none')}</div><div class="row"><button onclick="editStaff('${u.id}')">Edit</button><button onclick="resetPw('${u.id}')">Reset password</button><button class="d" onclick="delU('${u.id}')">Remove</button></div></div>`).join('')||'<p class="mut">No dealing staff yet.</p>')}
+function staffM(){const e=stEd;return`<h3>${e.id?'Edit':'Add'} dealing staff</h3><input placeholder="Name" value="${esc(e.name)}" oninput="stEd.name=this.value"><input placeholder="Designation" value="${esc(e.desig)}" oninput="stEd.desig=this.value"><input placeholder="Phone (login ID)" inputmode="tel" value="${esc(e.phone)}" ${e.id?'disabled':''} oninput="stEd.phone=this.value"><b>Schemes this person deals with</b>${schemes().map(s=>`<label class="row" style="align-items:center;flex-wrap:nowrap"><input type="checkbox" style="width:auto" ${e.schemes.includes(s)?'checked':''} onchange="stTgl(${esc(JSON.stringify(s))})"> <span>${esc(s)}</span></label>`).join('')}<div class="row"><button class="p" onclick="saveStaff()">Save</button><button onclick="cm()">Cancel</button></div>`}
+function addStaff(){stEd={name:'',desig:'Dealing Assistant',phone:'',schemes:[]};modal=staffM;render()}
+function editStaff(i){const u=usr(i);stEd={id:i,name:u.name,desig:u.desig||'',phone:u.phone,schemes:[...(u.schemes||[])]};modal=staffM;render()}
+function stTgl(s){stEd.schemes=stEd.schemes.includes(s)?stEd.schemes.filter(x=>x!=s):[...stEd.schemes,s];render()}
+function saveStaff(){const e=stEd,ph=String(e.phone).replace(/\D/g,'').slice(-10);if(!e.name.trim())return say('Name needed');if(!e.id&&ph.length!=10)return say('Phone must be 10 digits');if(!e.schemes.length)return say('Select at least one scheme');
+if(e.id){const u=usr(e.id);u.name=e.name.trim();u.desig=e.desig.trim();u.schemes=e.schemes}else{if(S.users.some(u=>u.phone==ph))return say('This phone number is already added');S.users.push({id:ph,name:e.name.trim(),desig:e.desig.trim(),gp:'',phone:ph,email:'',pw:'admin123',role:'staff',schemes:e.schemes,must:true})}
+save();modal=null;say('Saved')}
+
+load();me=S.users[0];render();try{window.claude&&claude.use('downloads').then(d=>DL=d).catch(()=>{})}catch(e){}
+</script></body></html>
